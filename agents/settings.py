@@ -31,7 +31,7 @@ class Settings(BaseSettings):
     # Gmail Configuration
     gmail_credentials_file: str = Field(default="credentials/credentials.json", alias="GMAIL_CREDENTIALS_FILE")
     gmail_token_file: str = Field(default="credentials/token.json", alias="GMAIL_TOKEN_FILE")
-    gmail_scopes: list[str] = ["https://www.googleapis.com/auth/gmail.modify"]
+    gmail_scopes: list[str] = ["https://www.googleapis.com/auth/gmail.compose"]
     
     # Application Settings
     log_level: str = Field(default="INFO", alias="LOG_LEVEL")

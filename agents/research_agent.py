@@ -5,8 +5,9 @@ from typing import List, Optional
 import httpx
 from pydantic_ai import Agent, RunContext
 
-from .dependencies import ResearchAgentDependencies, EmailAgentDependencies
-from .models import SearchResult, SearchQuery
+from .dependencies import ResearchAgentDependencies
+from .dependencies import EmailAgentDependencies
+from .models import SearchResult, SearchQuery, EmailDraft
 from .email_agent import email_agent
 from .providers import get_llm_model
 from .settings import settings
@@ -101,53 +102,66 @@ async def search_web(
 
 
 @research_agent.tool
-async def delegate_to_email_agent(
+async def create_email_draft(
     ctx: RunContext[ResearchAgentDependencies],
     research_findings: str,
     recipients: List[str],
-    email_purpose: str,
+    subject: str,
+    email_purpose: str = "sharing research findings",
     tone: str = "professional"
 ) -> str:
-    """Delegate email creation to the email agent with research findings."""
+    """Create an email draft in Gmail based on research findings."""
     
     try:
-        # Check if we have email credentials
-        try:
-            email_deps = EmailAgentDependencies.from_settings()
-            # Basic validation - check if credentials file exists
-            import os
-            if not os.path.exists(email_deps.credentials_file):
-                return "EMAIL DELEGATION FAILED: Gmail credentials file not found. Please set up Gmail OAuth2 credentials first."
-        except Exception as cred_error:
-            return f"EMAIL DELEGATION FAILED: Credentials setup error - {str(cred_error)}"
+        # Create email dependencies
+        email_deps = EmailAgentDependencies.from_settings()
         
-        # Create the email request prompt
-        email_prompt = f"""Create a professional email draft based on this research:
+        # Use the email agent to generate email content
+        email_prompt = f"""Create a {tone} email about: {email_purpose}
 
-Research Findings:
+Research findings to include:
 {research_findings}
 
-Email Details:
-- Recipients: {', '.join(recipients)}
-- Purpose: {email_purpose}
-- Tone: {tone}
+Recipients: {', '.join(recipients)}
+Subject: {subject}
 
-Please create an appropriate email draft."""
+Please create a well-structured email that incorporates these research findings."""
 
-        # Delegate to email agent
-        email_result = await email_agent.run(
+        # Run the email agent to generate the draft
+        result = await email_agent.run(
             email_prompt,
             deps=email_deps
         )
         
-        # Check if email agent succeeded
-        if hasattr(email_result, 'output') and email_result.output:
-            return f"EMAIL DELEGATION SUCCESS: Email draft created for {', '.join(recipients)}. The email agent has prepared a {tone} email about {email_purpose}."
+        # Extract EmailDraft from result
+        if hasattr(result, 'output') and isinstance(result.output, EmailDraft):
+            email_draft = result.output
+            # Ensure recipients are set correctly
+            email_draft.to = recipients
+            email_draft.subject = subject
         else:
-            return f"EMAIL DELEGATION FAILED: Email agent did not produce a valid result."
-            
+            # Create EmailDraft from string result if needed
+            email_draft = EmailDraft(
+                to=recipients,
+                subject=subject,
+                body=str(result.output if hasattr(result, 'output') else result),
+                cc=[],
+                bcc=[]
+            )
+        
+        # Create the actual Gmail draft by running the email agent again with the draft
+        draft_prompt = f"""Please create a Gmail draft with the following details:
+        To: {', '.join(email_draft.to)}
+        Subject: {email_draft.subject}
+        Body: {email_draft.body}
+        """
+        
+        # Use the email agent to create the actual draft
+        draft_result = await email_agent.run(draft_prompt, deps=email_deps)
+        return f"EMAIL DRAFT CREATED: {draft_result.output if hasattr(draft_result, 'output') else str(draft_result)}"
+        
     except Exception as e:
-        error_msg = f"EMAIL DELEGATION FAILED: {str(e)}"
+        error_msg = f"EMAIL DRAFT FAILED: {str(e)}"
         logger.error(error_msg)
         return error_msg
 

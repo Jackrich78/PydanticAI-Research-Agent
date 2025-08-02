@@ -12,14 +12,18 @@ import json
 from pathlib import Path
 from typing import Optional, List
 
+from dotenv import load_dotenv
 from google.auth.transport.requests import Request
+
+# Load environment variables
+load_dotenv()
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 
-# Gmail API scopes
-SCOPES = ['https://www.googleapis.com/auth/gmail.modify']
+# Gmail API scopes - draft-only access (no sending capability)
+SCOPES = ['https://www.googleapis.com/auth/gmail.compose']
 
 # File paths
 CREDENTIALS_DIR = Path("credentials")
@@ -166,19 +170,13 @@ def test_gmail_api(creds: Credentials) -> bool:
     try:
         service = build('gmail', 'v1', credentials=creds)
         
-        # Test 1: Get user profile
+        # Test 1: Get user profile (still works with compose scope)
         print_info("Testing: Get user profile...")
         profile = service.users().getProfile(userId='me').execute()
         email = profile.get('emailAddress', 'Unknown')
         print_success(f"Connected to Gmail account: {email}")
         
-        # Test 2: List labels (basic read access)
-        print_info("Testing: List labels...")
-        results = service.users().labels().list(userId='me').execute()
-        labels = results.get('labels', [])
-        print_success(f"Found {len(labels)} labels in mailbox")
-        
-        # Test 3: Create a draft (write access)
+        # Test 2: Create a draft (primary functionality with compose scope)
         print_info("Testing: Create test draft...")
         draft_body = {
             'message': {
